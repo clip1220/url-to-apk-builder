@@ -1,4 +1,4 @@
-https://clipas.dothome.co.kr/edit# 재코딩 #5: 공식 gradle 바이너리 직접 실행 및 build.gradle JavaVersion 오타 수정 워크플로
+# 재코딩 #5: 공식 gradle 바이너리 직접 실행 및 build.gradle JavaVersion 오타 수정 워크플로
 name: Auto Build APK from URL
 
 on:
