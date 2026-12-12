@@ -1,4 +1,4 @@
-# 재코딩 #15: 폴더 선택 기능 제거(파일 다중 선택 유지) 및 target_url 폴더/코드 내 지정 아이콘 자동 적용 워크플로
+# 재코딩 #16: .github/workflows/build-apk.yml#L80 YAML 구문 오류 수정 및 아이콘 자동 추출 검수 워크플로
 name: Auto Build APK from URL
 
 "on":
@@ -75,15 +75,16 @@ jobs:
           mkdir -p "android-project/app/src/main/res/mipmap-xxhdpi"
           mkdir -p "android-project/app/src/main/res/mipmap-xxxhdpi"
 
-          # target_url의 폴더 및 HTML/Manifest 코드에서 지정된 아이콘 후보를 탐색해 다운로드
-          python3 - << 'PYEOF'
+          python3 - << 'PYEOF' "${{ inputs.target_url }}"
+import io
 import os
 import re
+import sys
 import urllib.parse
 import urllib.request
 from PIL import Image, ImageDraw
 
-target_url = os.environ.get("TARGET_URL_ENV", "").strip()
+target_url = (sys.argv[1] if len(sys.argv) > 1 else "").strip()
 out_dirs = [
     "android-project/app/src/main/res/mipmap-mdpi",
     "android-project/app/src/main/res/mipmap-hdpi",
@@ -93,11 +94,11 @@ out_dirs = [
 ]
 
 def save_fallback_icon():
-    img = Image.new("RGBA", (512, 512), (10, 10, 14, 255))
+    img = Image.new("RGBA", (512, 512), (0, 0, 0, 255))
     draw = ImageDraw.Draw(img)
-    draw.rounded_rectangle([48, 48, 464, 464], radius=96, fill=(24, 24, 32, 255), outline=(90, 90, 110, 255), width=6)
+    draw.rounded_rectangle([48, 48, 464, 464], radius=96, fill=(20, 20, 26, 255), outline=(90, 90, 110, 255), width=6)
     draw.ellipse([136, 136, 376, 376], fill=(56, 189, 248, 255))
-    draw.ellipse([226, 226, 286, 286], fill=(10, 10, 14, 255))
+    draw.ellipse([226, 226, 286, 286], fill=(0, 0, 0, 255))
     for d in out_dirs:
         img.save(os.path.join(d, "ic_launcher.png"), "PNG")
         img.save(os.path.join(d, "ic_launcher_round.png"), "PNG")
@@ -116,7 +117,6 @@ if target_url.startswith(("http://", "https://")):
     base_dir = target_url if target_url.endswith("/") else target_url.rsplit("/", 1)[0] + "/"
     origin = f"{parsed.scheme}://{parsed.netloc}"
 
-    # 1) HTML 코드 내부 <link rel="...icon..."> 및 manifest 경로 추출
     try:
         html_raw = fetch_bytes(target_url).decode("utf-8", errors="ignore")
         for match in re.finditer(r'<link[^>]+>', html_raw, flags=re.IGNORECASE):
@@ -139,7 +139,6 @@ if target_url.startswith(("http://", "https://")):
     except Exception:
         pass
 
-    # 2) target_url 폴더 및 루트 내 일반 아이콘 파일명 후보 추가
     common_names = [
         "apple-touch-icon.png",
         "apple-touch-icon-precomposed.png",
@@ -165,15 +164,12 @@ for cand in candidates:
         data = fetch_bytes(cand)
         if not data or len(data) < 64:
             continue
-        # SVG 텍스트인 경우 비트맵 변환 없이 건너뜀
         head = data[:256].lstrip().lower()
         if head.startswith(b"<svg") or b"<svg" in head:
             continue
-        import io
         im = Image.open(io.BytesIO(data)).convert("RGBA")
         w, h = im.size
         if w >= 16 and h >= 16:
-            # 정사각형 캔버스 중앙 배치로 비율 왜곡 방지
             side = max(w, h)
             square = Image.new("RGBA", (side, side), (0, 0, 0, 0))
             square.paste(im, ((side - w) // 2, (side - h) // 2))
@@ -189,8 +185,6 @@ if loaded_img is not None:
 else:
     save_fallback_icon()
 PYEOF
-          env:
-            TARGET_URL_ENV: "${{ inputs.target_url }}"
 
           cat << 'EOF' > android-project/settings.gradle
           rootProject.name = 'AutoWebViewApk'
