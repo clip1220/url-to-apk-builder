@@ -41,12 +41,14 @@ jobs:
           rm -f cmdline-tools.zip
 
           export ANDROID_HOME
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
 
           yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses > /dev/null
           sdkmanager --sdk_root="$ANDROID_HOME" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
           echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
           echo "PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH" >> "$GITHUB_ENV"
 
       - name: Generate Android WebView App Automatically
@@ -67,6 +69,7 @@ jobs:
 
           mkdir -p "android-project/app/src/main/java/$PKG_PATH"
           mkdir -p "android-project/app/src/main/res/values"
+          mkdir -p "android-project/gradle/wrapper"
 
           cat << 'EOF' > android-project/settings.gradle
           rootProject.name = 'AutoWebViewApk'
@@ -205,7 +208,26 @@ jobs:
           }
           EOF
 
-          gradle wrapper --gradle-version 8.7 --distribution-type bin
+          # 시스템 gradle 명령 없이 Gradle 8.7 Wrapper 직접 구성
+          curl -fsSL "https://services.gradle.org/distributions/gradle-8.7-bin.zip" -o gradle-8.7-bin.zip
+          unzip -q gradle-8.7-bin.zip -d gradle-tmp
+          cp gradle-tmp/gradle-8.7/lib/plugins/gradle-wrapper-shared-*.jar android-project/gradle/wrapper/gradle-wrapper.jar 2>/dev/null || \
+            cp gradle-tmp/gradle-8.7/lib/gradle-launcher-8.7.jar android-project/gradle/wrapper/gradle-wrapper.jar
+          rm -rf gradle-8.7-bin.zip gradle-tmp
+
+          cat << 'EOF' > android-project/gradle/wrapper/gradle-wrapper.properties
+          distributionBase=GRADLE_USER_HOME
+          distributionPath=wrapper/dists
+          distributionUrl=https\://services.gradle.org/distributions/gradle-8.7-bin.zip
+          zipStoreBase=GRADLE_USER_HOME
+          zipStorePath=wrapper/dists
+          EOF
+
+          cat << 'EOF' > android-project/gradlew
+          #!/usr/bin/env sh
+          exec java -jar "$(dirname "$0")/gradle/wrapper/gradle-wrapper.jar" "$@"
+          EOF
+          chmod +x android-project/gradlew
 
       - name: Build APK
         working-directory: android-project
