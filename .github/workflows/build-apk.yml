@@ -1,4 +1,4 @@
-# 재코딩 #4: GradleMain ClassNotFoundException 해결 및 Gradle 8.7 직접 실행 워크플로
+https://clipas.dothome.co.kr/edit# 재코딩 #5: 공식 gradle 바이너리 직접 실행 및 build.gradle JavaVersion 오타 수정 워크플로
 name: Auto Build APK from URL
 
 on:
@@ -70,7 +70,6 @@ jobs:
 
           mkdir -p "android-project/app/src/main/java/$PKG_PATH"
           mkdir -p "android-project/app/src/main/res/values"
-          mkdir -p "android-project/gradle/wrapper"
 
           cat << 'EOF' > android-project/settings.gradle
           rootProject.name = 'AutoWebViewApk'
@@ -125,8 +124,8 @@ jobs:
             }
 
             compileOptions {
-              sourceCompatibility JavaVersion.VERSION 17
-              targetCompatibility JavaVersion.VERSION 17
+              sourceCompatibility JavaVersion.VERSION_17
+              targetCompatibility JavaVersion.VERSION_17
             }
           }
 
@@ -209,18 +208,18 @@ jobs:
           }
           EOF
 
-          # Gradle 8.7 배포판을 설치하고 lib/*.jar 전체 클래스패스로 GradleMain 실행
+          # Gradle 8.7 공식 배포판 설치 및 gradlew 실행 래퍼 생성
           GRADLE_DIST_DIR="$HOME/gradle-dist"
           rm -rf "$GRADLE_DIST_DIR"
           mkdir -p "$GRADLE_DIST_DIR"
           curl -fsSL "https://services.gradle.org/distributions/gradle-8.7-bin.zip" -o gradle-8.7-bin.zip
           unzip -q gradle-8.7-bin.zip -d "$GRADLE_DIST_DIR"
           rm -f gradle-8.7-bin.zip
+          chmod +x "$GRADLE_DIST_DIR/gradle-8.7/bin/gradle"
 
           cat << EOF > android-project/gradlew
           #!/usr/bin/env sh
-          GRADLE_HOME="$GRADLE_DIST_DIR/gradle-8.7"
-          exec java -Dorg.gradle.appname=gradlew -classpath "\$GRADLE_HOME/lib/*.jar" org.gradle.launcher.GradleMain "\$@"
+          exec "$GRADLE_DIST_DIR/gradle-8.7/bin/gradle" "\$@"
           EOF
           chmod +x android-project/gradlew
 
