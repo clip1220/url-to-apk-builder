@@ -1,4 +1,4 @@
-# 재코딩 #10: 폴더 불러오기(ACTION_OPEN_DOCUMENT_TREE + DocumentFile) 지원 및 setup-java@v5 업그레이드 워크플로
+# 재코딩 #12: 시계 트레이(상태바)·내비게이션 바 및 배경 순수 블랙(#000000) 적용 워크플로
 name: Auto Build APK from URL
 
 "on":
@@ -208,6 +208,7 @@ jobs:
             private ActivityResultLauncher<Intent> fileChooserLauncher;
             private ActivityResultLauncher<Intent> folderChooserLauncher;
 
+            // 선택된 폴더 내 하위 항목을 순회하며 오디오 파일 Uri 목록을 수집
             private void collectAudioUris(DocumentFile dir, List<Uri> outList) {
               if (dir == null || !dir.exists()) return;
               DocumentFile[] children = dir.listFiles();
@@ -217,7 +218,8 @@ jobs:
                   collectAudioUris(child, outList);
                 } else if (child.isFile()) {
                   String mime = child.getType();
-                  String name = child.getName() != null ? child.getName().toLowerCase() : "";
+                  CharSequence rawName = child.getName();
+                  String name = rawName != null ? rawName.toString().toLowerCase() : "";
                   boolean isAudio = (mime != null && mime.startsWith("audio/")) ||
                       name.endsWith(".mp3") || name.endsWith(".m4a") || name.endsWith(".flac") ||
                       name.endsWith(".wav") || name.endsWith(".ogg") || name.endsWith(".aac") ||
@@ -283,9 +285,10 @@ jobs:
                   }
               );
 
+              // 시계 트레이(상태바)와 하단 내비게이션 바를 순수 블랙(#000000)으로 지정
               Window window = getWindow();
-              window.setStatusBarColor(Color.parseColor("#0F172A"));
-              window.setNavigationBarColor(Color.parseColor("#0F172A"));
+              window.setStatusBarColor(Color.BLACK);
+              window.setNavigationBarColor(Color.BLACK);
               WindowInsetsControllerCompat insetsController =
                   WindowCompat.getInsetsController(window, window.getDecorView());
               if (insetsController != null) {
@@ -294,7 +297,7 @@ jobs:
               }
 
               FrameLayout container = new FrameLayout(this);
-              container.setBackgroundColor(Color.parseColor("#0F172A"));
+              container.setBackgroundColor(Color.BLACK);
 
               webView = new WebView(this);
               container.addView(webView, new FrameLayout.LayoutParams(
@@ -339,19 +342,10 @@ jobs:
                     if (fileChooserParams.getMode() == FileChooserParams.MODE_OPEN_FOLDER) {
                       wantsFolder = true;
                     }
-                    String[] acceptTypes = fileChooserParams.getAcceptTypes();
-                    if (acceptTypes != null) {
-                      for (String t : acceptTypes) {
-                        if (t != null && (t.contains("directory") || t.equals("*/*"))) {
-                          // webkitdirectory 입력 요소는 acceptTypes가 비어 있거나 */*로 넘어오는 경우가 많음
-                        }
-                      }
-                    }
                   }
 
-                  // 폴더 선택 버튼/입력은 ACTION_OPEN_DOCUMENT_TREE로 폴더 트리 선택기를 띄움
                   if (wantsFolder || (fileChooserParams != null && fileChooserParams.getTitle() != null &&
-                      fileChooserParams.getTitle().toLowerCase().contains("folder"))) {
+                      fileChooserParams.getTitle().toString().toLowerCase().contains("folder"))) {
                     isFolderMode = true;
                     Intent folderIntent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
                     folderIntent.addFlags(
