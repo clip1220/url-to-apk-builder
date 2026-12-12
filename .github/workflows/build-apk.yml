@@ -1,3 +1,4 @@
+# 재코딩 #4: GradleMain ClassNotFoundException 해결 및 Gradle 8.7 직접 실행 워크플로
 name: Auto Build APK from URL
 
 on:
@@ -124,8 +125,8 @@ jobs:
             }
 
             compileOptions {
-              sourceCompatibility JavaVersion.VERSION_17
-              targetCompatibility JavaVersion.VERSION_17
+              sourceCompatibility JavaVersion.VERSION 17
+              targetCompatibility JavaVersion.VERSION 17
             }
           }
 
@@ -208,24 +209,18 @@ jobs:
           }
           EOF
 
-          # 시스템 gradle 명령 없이 Gradle 8.7 Wrapper 직접 구성
+          # Gradle 8.7 배포판을 설치하고 lib/*.jar 전체 클래스패스로 GradleMain 실행
+          GRADLE_DIST_DIR="$HOME/gradle-dist"
+          rm -rf "$GRADLE_DIST_DIR"
+          mkdir -p "$GRADLE_DIST_DIR"
           curl -fsSL "https://services.gradle.org/distributions/gradle-8.7-bin.zip" -o gradle-8.7-bin.zip
-          unzip -q gradle-8.7-bin.zip -d gradle-tmp
-          cp gradle-tmp/gradle-8.7/lib/plugins/gradle-wrapper-shared-*.jar android-project/gradle/wrapper/gradle-wrapper.jar 2>/dev/null || \
-            cp gradle-tmp/gradle-8.7/lib/gradle-launcher-8.7.jar android-project/gradle/wrapper/gradle-wrapper.jar
-          rm -rf gradle-8.7-bin.zip gradle-tmp
+          unzip -q gradle-8.7-bin.zip -d "$GRADLE_DIST_DIR"
+          rm -f gradle-8.7-bin.zip
 
-          cat << 'EOF' > android-project/gradle/wrapper/gradle-wrapper.properties
-          distributionBase=GRADLE_USER_HOME
-          distributionPath=wrapper/dists
-          distributionUrl=https\://services.gradle.org/distributions/gradle-8.7-bin.zip
-          zipStoreBase=GRADLE_USER_HOME
-          zipStorePath=wrapper/dists
-          EOF
-
-          cat << 'EOF' > android-project/gradlew
+          cat << EOF > android-project/gradlew
           #!/usr/bin/env sh
-          exec java -jar "$(dirname "$0")/gradle/wrapper/gradle-wrapper.jar" "$@"
+          GRADLE_HOME="$GRADLE_DIST_DIR/gradle-8.7"
+          exec java -Dorg.gradle.appname=gradlew -classpath "\$GRADLE_HOME/lib/*.jar" org.gradle.launcher.GradleMain "\$@"
           EOF
           chmod +x android-project/gradlew
 
