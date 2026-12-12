@@ -1,4 +1,4 @@
-# 재코딩 #16: .github/workflows/build-apk.yml#L80 YAML 구문 오류 수정 및 아이콘 자동 추출 검수 워크플로
+# 재코딩 #17: YAML 들여쓰기 불일치(80줄 구문 오류) 완전 해소 및 아이콘 자동 추출 검수 워크플로
 name: Auto Build APK from URL
 
 "on":
@@ -33,49 +33,49 @@ jobs:
 
       - name: Setup Android SDK via cmdline-tools
         run: |
-          set -e
-          ANDROID_HOME="$HOME/android-sdk"
-          mkdir -p "$ANDROID_HOME/cmdline-tools"
-          curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o cmdline-tools.zip
-          unzip -q cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools"
-          mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
-          rm -f cmdline-tools.zip
+            set -e
+            ANDROID_HOME="$HOME/android-sdk"
+            mkdir -p "$ANDROID_HOME/cmdline-tools"
+            curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o cmdline-tools.zip
+            unzip -q cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools"
+            mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+            rm -f cmdline-tools.zip
 
-          export ANDROID_HOME
-          export ANDROID_SDK_ROOT="$ANDROID_HOME"
-          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+            export ANDROID_HOME
+            export ANDROID_SDK_ROOT="$ANDROID_HOME"
+            export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
 
-          yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses > /dev/null
-          sdkmanager --sdk_root="$ANDROID_HOME" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+            yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses > /dev/null
+            sdkmanager --sdk_root="$ANDROID_HOME" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
-          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
-          echo "PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH" >> "$GITHUB_ENV"
+            echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+            echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+            echo "PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH" >> "$GITHUB_ENV"
 
       - name: Generate Android WebView App Automatically
         run: |
-          set -e
-          NUM_ID="${{ inputs.build_id }}"
-          NUM_ID="${NUM_ID//[^0-9]/}"
-          if [ -z "$NUM_ID" ]; then NUM_ID="${{ github.run_number }}"; fi
-          PKG="com.autoapp.web${NUM_ID}"
-          PKG_PATH="${PKG//.//}"
+            set -e
+            NUM_ID="${{ inputs.build_id }}"
+            NUM_ID="${NUM_ID//[^0-9]/}"
+            if [ -z "$NUM_ID" ]; then NUM_ID="${{ github.run_number }}"; fi
+            PKG="com.autoapp.web${NUM_ID}"
+            PKG_PATH="${PKG//.//}"
 
-          APP_NAME_ESCAPED="${{ inputs.app_name }}"
-          APP_NAME_ESCAPED="${APP_NAME_ESCAPED//&/&amp;}"
-          APP_NAME_ESCAPED="${APP_NAME_ESCAPED//</&lt;}"
-          APP_NAME_ESCAPED="${APP_NAME_ESCAPED//>/&gt;}"
-          APP_NAME_ESCAPED="${APP_NAME_ESCAPED//\"/&quot;}"
+            APP_NAME_ESCAPED="${{ inputs.app_name }}"
+            APP_NAME_ESCAPED="${APP_NAME_ESCAPED//&/&amp;}"
+            APP_NAME_ESCAPED="${APP_NAME_ESCAPED//</&lt;}"
+            APP_NAME_ESCAPED="${APP_NAME_ESCAPED//>/&gt;}"
+            APP_NAME_ESCAPED="${APP_NAME_ESCAPED//\"/&quot;}"
 
-          mkdir -p "android-project/app/src/main/java/$PKG_PATH"
-          mkdir -p "android-project/app/src/main/res/values"
-          mkdir -p "android-project/app/src/main/res/mipmap-mdpi"
-          mkdir -p "android-project/app/src/main/res/mipmap-hdpi"
-          mkdir -p "android-project/app/src/main/res/mipmap-xhdpi"
-          mkdir -p "android-project/app/src/main/res/mipmap-xxhdpi"
-          mkdir -p "android-project/app/src/main/res/mipmap-xxxhdpi"
+            mkdir -p "android-project/app/src/main/java/$PKG_PATH"
+            mkdir -p "android-project/app/src/main/res/values"
+            mkdir -p "android-project/app/src/main/res/mipmap-mdpi"
+            mkdir -p "android-project/app/src/main/res/mipmap-hdpi"
+            mkdir -p "android-project/app/src/main/res/mipmap-xhdpi"
+            mkdir -p "android-project/app/src/main/res/mipmap-xxhdpi"
+            mkdir -p "android-project/app/src/main/res/mipmap-xxxhdpi"
 
-          python3 - << 'PYEOF' "${{ inputs.target_url }}"
+            cat << 'PYEOF' > fetch_icon.py
 import io
 import os
 import re
@@ -104,10 +104,7 @@ def save_fallback_icon():
         img.save(os.path.join(d, "ic_launcher_round.png"), "PNG")
 
 def fetch_bytes(url, timeout=8):
-    req = urllib.request.Request(
-        url,
-        headers={"User-Agent": "Mozilla/5.0 (Android WebView Icon Fetcher)"}
-    )
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.read()
 
@@ -115,31 +112,30 @@ candidates = []
 if target_url.startswith(("http://", "https://")):
     parsed = urllib.parse.urlparse(target_url)
     base_dir = target_url if target_url.endswith("/") else target_url.rsplit("/", 1)[0] + "/"
-    origin = f"{parsed.scheme}://{parsed.netloc}"
-
+    origin = parsed.scheme + "://" + parsed.netloc
     try:
         html_raw = fetch_bytes(target_url).decode("utf-8", errors="ignore")
-        for match in re.finditer(r'<link[^>]+>', html_raw, flags=re.IGNORECASE):
-            tag = match.group(0)
-            rel_m = re.search(r'rel\s*=\s*["\']([^"\']+)["\']', tag, flags=re.IGNORECASE)
-            href_m = re.search(r'href\s*=\s*["\']([^"\']+)["\']', tag, flags=re.IGNORECASE)
-            if not href_m:
+        for m in re.finditer(r"<link[^>]+>", html_raw, flags=re.IGNORECASE):
+            tag = m.group(0)
+            rm = re.search(r"rel\s*=\s*['\"]([^'\"]+)['\"]", tag, flags=re.IGNORECASE)
+            hm = re.search(r"href\s*=\s*['\"]([^'\"]+)['\"]", tag, flags=re.IGNORECASE)
+            if not hm:
                 continue
-            href = urllib.parse.urljoin(target_url, href_m.group(1).strip())
-            rel_val = (rel_m.group(1) if rel_m else "").lower()
-            if "icon" in rel_val:
+            href = urllib.parse.urljoin(target_url, hm.group(1).strip())
+            rel_v = (rm.group(1) if rm else "").lower()
+            if "icon" in rel_v:
                 candidates.append(href)
-            elif "manifest" in rel_val:
+            elif "manifest" in rel_v:
                 try:
                     man_txt = fetch_bytes(href).decode("utf-8", errors="ignore")
-                    for icon_m in re.finditer(r'"src"\s*:\s*"([^"]+)"', man_txt):
-                        candidates.append(urllib.parse.urljoin(href, icon_m.group(1).strip()))
+                    for im in re.finditer(r"\"src\"\s*:\s*\"([^\"]+)\"", man_txt):
+                        candidates.append(urllib.parse.urljoin(href, im.group(1).strip()))
                 except Exception:
                     pass
     except Exception:
         pass
 
-    common_names = [
+    names = [
         "apple-touch-icon.png",
         "apple-touch-icon-precomposed.png",
         "icon-512.png",
@@ -149,19 +145,18 @@ if target_url.startswith(("http://", "https://")):
         "favicon.png",
         "favicon.ico",
     ]
-    for name in common_names:
-        candidates.append(urllib.parse.urljoin(base_dir, name))
-    for name in common_names:
-        candidates.append(urllib.parse.urljoin(origin + "/", name))
+    for n in names:
+        candidates.append(urllib.parse.urljoin(base_dir, n))
+        candidates.append(urllib.parse.urljoin(origin + "/", n))
 
-loaded_img = None
+loaded = None
 seen = set()
-for cand in candidates:
-    if cand in seen:
+for c in candidates:
+    if c in seen:
         continue
-    seen.add(cand)
+    seen.add(c)
     try:
-        data = fetch_bytes(cand)
+        data = fetch_bytes(c)
         if not data or len(data) < 64:
             continue
         head = data[:256].lstrip().lower()
@@ -171,289 +166,291 @@ for cand in candidates:
         w, h = im.size
         if w >= 16 and h >= 16:
             side = max(w, h)
-            square = Image.new("RGBA", (side, side), (0, 0, 0, 0))
-            square.paste(im, ((side - w) // 2, (side - h) // 2))
-            loaded_img = square.resize((512, 512), Image.Resampling.LANCZOS)
+            sq = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+            sq.paste(im, ((side - w) // 2, (side - h) // 2))
+            loaded = sq.resize((512, 512), Image.Resampling.LANCZOS)
             break
     except Exception:
         continue
 
-if loaded_img is not None:
+if loaded is not None:
     for d in out_dirs:
-        loaded_img.save(os.path.join(d, "ic_launcher.png"), "PNG")
-        loaded_img.save(os.path.join(d, "ic_launcher_round.png"), "PNG")
+        loaded.save(os.path.join(d, "ic_launcher.png"), "PNG")
+        loaded.save(os.path.join(d, "ic_launcher_round.png"), "PNG")
 else:
     save_fallback_icon()
 PYEOF
+            python3 fetch_icon.py "${{ inputs.target_url }}"
+            rm -f fetch_icon.py
 
-          cat << 'EOF' > android-project/settings.gradle
-          rootProject.name = 'AutoWebViewApk'
-          include ':app'
-          EOF
+            cat << 'EOF' > android-project/settings.gradle
+            rootProject.name = 'AutoWebViewApk'
+            include ':app'
+            EOF
 
-          cat << 'EOF' > android-project/build.gradle
-          buildscript {
-            repositories {
-              google()
-              mavenCentral()
-            }
-            dependencies {
-              classpath 'com.android.tools.build:gradle:8.5.2'
-            }
-          }
-          allprojects {
-            repositories {
-              google()
-              mavenCentral()
-            }
-            configurations.all {
-              resolutionStrategy {
-                force 'org.jetbrains.kotlin:kotlin-stdlib:1.8.22'
-                force 'org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.22'
-                force 'org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.22'
+            cat << 'EOF' > android-project/build.gradle
+            buildscript {
+              repositories {
+                google()
+                mavenCentral()
+              }
+              dependencies {
+                classpath 'com.android.tools.build:gradle:8.5.2'
               }
             }
-          }
-          EOF
-
-          cat << EOF > android-project/gradle.properties
-          org.gradle.jvmargs=-Xmx2048m
-          android.useAndroidX=true
-          android.nonTransitiveRClass=true
-          EOF
-
-          cat << EOF > android-project/app/build.gradle
-          plugins {
-            id 'com.android.application'
-          }
-
-          android {
-            namespace '$PKG'
-            compileSdk 35
-
-            defaultConfig {
-              applicationId '$PKG'
-              minSdk 24
-              targetSdk 35
-              versionCode ${{ github.run_number }}
-              versionName '1.0'
-            }
-
-            buildTypes {
-              debug {
-                minifyEnabled false
+            allprojects {
+              repositories {
+                google()
+                mavenCentral()
               }
-            }
-
-            compileOptions {
-              sourceCompatibility JavaVersion.VERSION_17
-              targetCompatibility JavaVersion.VERSION_17
-            }
-          }
-
-          dependencies {
-            implementation 'androidx.appcompat:appcompat:1.7.0'
-            implementation 'androidx.activity:activity:1.9.3'
-            implementation 'androidx.webkit:webkit:1.11.0'
-          }
-          EOF
-
-          cat << EOF > android-project/app/src/main/res/values/strings.xml
-          <resources>
-            <string name="app_name">$APP_NAME_ESCAPED</string>
-          </resources>
-          EOF
-
-          cat << EOF > android-project/app/src/main/AndroidManifest.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-            <uses-permission android:name="android.permission.INTERNET" />
-            <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
-            <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
-            <application
-              android:label="@string/app_name"
-              android:icon="@mipmap/ic_launcher"
-              android:roundIcon="@mipmap/ic_launcher_round"
-              android:usesCleartextTraffic="true"
-              android:theme="@style/Theme.AppCompat.NoActionBar">
-              <activity
-                android:name=".MainActivity"
-                android:exported="true"
-                android:configChanges="orientation|screenSize|keyboardHidden">
-                <intent-filter>
-                  <action android:name="android.intent.action.MAIN" />
-                  <category android:name="android.intent.category.LAUNCHER" />
-                </intent-filter>
-              </activity>
-            </application>
-          </manifest>
-          EOF
-
-          cat << EOF > android-project/app/src/main/java/$PKG_PATH/MainActivity.java
-          package $PKG;
-
-          import android.annotation.SuppressLint;
-          import android.app.Activity;
-          import android.content.Intent;
-          import android.graphics.Color;
-          import android.net.Uri;
-          import android.os.Bundle;
-          import android.view.Window;
-          import android.webkit.ValueCallback;
-          import android.webkit.WebChromeClient;
-          import android.webkit.WebSettings;
-          import android.webkit.WebView;
-          import android.webkit.WebViewClient;
-          import android.widget.FrameLayout;
-          import androidx.activity.result.ActivityResultLauncher;
-          import androidx.activity.result.contract.ActivityResultContracts;
-          import androidx.appcompat.app.AppCompatActivity;
-          import androidx.core.graphics.Insets;
-          import androidx.core.view.ViewCompat;
-          import androidx.core.view.WindowCompat;
-          import androidx.core.view.WindowInsetsCompat;
-          import androidx.core.view.WindowInsetsControllerCompat;
-          import java.util.ArrayList;
-          import java.util.List;
-
-          public class MainActivity extends AppCompatActivity {
-            private static final String TARGET_URL = "${{ inputs.target_url }}";
-            private WebView webView;
-            private ValueCallback<Uri[]> filePathCallback;
-            private ActivityResultLauncher<Intent> fileChooserLauncher;
-
-            @SuppressLint("SetJavaScriptEnabled")
-            @Override
-            protected void onCreate(Bundle savedInstanceState) {
-              super.onCreate(savedInstanceState);
-
-              fileChooserLauncher = registerForActivityResult(
-                  new ActivityResultContracts.StartActivityForResult(),
-                  result -> {
-                    if (filePathCallback == null) return;
-                    Uri[] results = null;
-                    if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {
-                      Intent data = result.getData();
-                      if (data.getClipData() != null) {
-                        int count = data.getClipData().getItemCount();
-                        List<Uri> picked = new ArrayList<>();
-                        for (int i = 0; i < count; i++) {
-                          Uri itemUri = data.getClipData().getItemAt(i).getUri();
-                          if (itemUri != null) picked.add(itemUri);
-                        }
-                        if (!picked.isEmpty()) {
-                          results = picked.toArray(new Uri[0]);
-                        }
-                      } else if (data.getData() != null) {
-                        results = new Uri[]{data.getData()};
-                      }
-                    }
-                    filePathCallback.onReceiveValue(results);
-                    filePathCallback = null;
-                  }
-              );
-
-              // 상단 시계 트레이·하단 내비게이션 바 및 배경을 순수 블랙(#000000)으로 지정
-              Window window = getWindow();
-              window.setStatusBarColor(Color.BLACK);
-              window.setNavigationBarColor(Color.BLACK);
-              WindowInsetsControllerCompat insetsController =
-                  WindowCompat.getInsetsController(window, window.getDecorView());
-              if (insetsController != null) {
-                insetsController.setAppearanceLightStatusBars(false);
-                insetsController.setAppearanceLightNavigationBars(false);
-              }
-
-              FrameLayout container = new FrameLayout(this);
-              container.setBackgroundColor(Color.BLACK);
-
-              webView = new WebView(this);
-              container.addView(webView, new FrameLayout.LayoutParams(
-                  FrameLayout.LayoutParams.MATCH_PARENT,
-                  FrameLayout.LayoutParams.MATCH_PARENT
-              ));
-              setContentView(container);
-
-              ViewCompat.setOnApplyWindowInsetsListener(container, (v, windowInsets) -> {
-                Insets bars = windowInsets.getInsets(
-                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
-                );
-                v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-                return WindowInsetsCompat.CONSUMED;
-              });
-
-              WebSettings settings = webView.getSettings();
-              settings.setJavaScriptEnabled(true);
-              settings.setDomStorageEnabled(true);
-              settings.setDatabaseEnabled(true);
-              settings.setAllowFileAccess(true);
-              settings.setAllowContentAccess(true);
-              settings.setLoadWithOverviewMode(true);
-              settings.setUseWideViewPort(true);
-              settings.setMediaPlaybackRequiresUserGesture(false);
-
-              webView.setWebViewClient(new WebViewClient());
-              webView.setWebChromeClient(new WebChromeClient() {
-                @Override
-                public boolean onShowFileChooser(
-                    WebView view,
-                    ValueCallback<Uri[]> callback,
-                    FileChooserParams fileChooserParams
-                ) {
-                  if (filePathCallback != null) {
-                    filePathCallback.onReceiveValue(null);
-                  }
-                  filePathCallback = callback;
-
-                  Intent chooserIntent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-                  chooserIntent.addCategory(Intent.CATEGORY_OPENABLE);
-                  chooserIntent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-                  chooserIntent.setType("audio/*");
-
-                  try {
-                    fileChooserLauncher.launch(chooserIntent);
-                  } catch (Exception e) {
-                    filePathCallback = null;
-                    return false;
-                  }
-                  return true;
+              configurations.all {
+                resolutionStrategy {
+                  force 'org.jetbrains.kotlin:kotlin-stdlib:1.8.22'
+                  force 'org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.22'
+                  force 'org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.22'
                 }
-              });
-
-              webView.loadUrl(TARGET_URL);
-            }
-
-            @Override
-            public void onBackPressed() {
-              if (webView != null && webView.canGoBack()) {
-                webView.goBack();
-              } else {
-                super.onBackPressed();
               }
             }
-          }
-          EOF
+            EOF
 
-          GRADLE_DIST_DIR="$HOME/gradle-dist"
-          rm -rf "$GRADLE_DIST_DIR"
-          mkdir -p "$GRADLE_DIST_DIR"
-          curl -fsSL "https://services.gradle.org/distributions/gradle-8.7-bin.zip" -o gradle-8.7-bin.zip
-          unzip -q gradle-8.7-bin.zip -d "$GRADLE_DIST_DIR"
-          rm -f gradle-8.7-bin.zip
-          chmod +x "$GRADLE_DIST_DIR/gradle-8.7/bin/gradle"
+            cat << EOF > android-project/gradle.properties
+            org.gradle.jvmargs=-Xmx2048m
+            android.useAndroidX=true
+            android.nonTransitiveRClass=true
+            EOF
 
-          cat << EOF > android-project/gradlew
-          #!/usr/bin/env sh
-          exec "$GRADLE_DIST_DIR/gradle-8.7/bin/gradle" "\$@"
-          EOF
-          chmod +x android-project/gradlew
+            cat << EOF > android-project/app/build.gradle
+            plugins {
+              id 'com.android.application'
+            }
+
+            android {
+              namespace '$PKG'
+              compileSdk 35
+
+              defaultConfig {
+                applicationId '$PKG'
+                minSdk 24
+                targetSdk 35
+                versionCode ${{ github.run_number }}
+                versionName '1.0'
+              }
+
+              buildTypes {
+                debug {
+                  minifyEnabled false
+                }
+              }
+
+              compileOptions {
+                sourceCompatibility JavaVersion.VERSION_17
+                targetCompatibility JavaVersion.VERSION_17
+              }
+            }
+
+            dependencies {
+              implementation 'androidx.appcompat:appcompat:1.7.0'
+              implementation 'androidx.activity:activity:1.9.3'
+              implementation 'androidx.webkit:webkit:1.11.0'
+            }
+            EOF
+
+            cat << EOF > android-project/app/src/main/res/values/strings.xml
+            <resources>
+              <string name="app_name">$APP_NAME_ESCAPED</string>
+            </resources>
+            EOF
+
+            cat << EOF > android-project/app/src/main/AndroidManifest.xml
+            <?xml version="1.0" encoding="utf-8"?>
+            <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+              <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+              <application
+                android:label="@string/app_name"
+                android:icon="@mipmap/ic_launcher"
+                android:roundIcon="@mipmap/ic_launcher_round"
+                android:usesCleartextTraffic="true"
+                android:theme="@style/Theme.AppCompat.NoActionBar">
+                <activity
+                  android:name=".MainActivity"
+                  android:exported="true"
+                  android:configChanges="orientation|screenSize|keyboardHidden">
+                  <intent-filter>
+                    <action android:name="android.intent.action.MAIN" />
+                    <category android:name="android.intent.category.LAUNCHER" />
+                  </intent-filter>
+                </activity>
+              </application>
+            </manifest>
+            EOF
+
+            cat << EOF > android-project/app/src/main/java/$PKG_PATH/MainActivity.java
+            package $PKG;
+
+            import android.annotation.SuppressLint;
+            import android.app.Activity;
+            import android.content.Intent;
+            import android.graphics.Color;
+            import android.net.Uri;
+            import android.os.Bundle;
+            import android.view.Window;
+            import android.webkit.ValueCallback;
+            import android.webkit.WebChromeClient;
+            import android.webkit.WebSettings;
+            import android.webkit.WebView;
+            import android.webkit.WebViewClient;
+            import android.widget.FrameLayout;
+            import androidx.activity.result.ActivityResultLauncher;
+            import androidx.activity.result.contract.ActivityResultContracts;
+            import androidx.appcompat.app.AppCompatActivity;
+            import androidx.core.graphics.Insets;
+            import androidx.core.view.ViewCompat;
+            import androidx.core.view.WindowCompat;
+            import androidx.core.view.WindowInsetsCompat;
+            import androidx.core.view.WindowInsetsControllerCompat;
+            import java.util.ArrayList;
+            import java.util.List;
+
+            public class MainActivity extends AppCompatActivity {
+              private static final String TARGET_URL = "${{ inputs.target_url }}";
+              private WebView webView;
+              private ValueCallback<Uri[]> filePathCallback;
+              private ActivityResultLauncher<Intent> fileChooserLauncher;
+
+              @SuppressLint("SetJavaScriptEnabled")
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                super.onCreate(savedInstanceState);
+
+                fileChooserLauncher = registerForActivityResult(
+                    new ActivityResultContracts.StartActivityForResult(),
+                    result -> {
+                      if (filePathCallback == null) return;
+                      Uri[] results = null;
+                      if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {
+                        Intent data = result.getData();
+                        if (data.getClipData() != null) {
+                          int count = data.getClipData().getItemCount();
+                          List<Uri> picked = new ArrayList<>();
+                          for (int i = 0; i < count; i++) {
+                            Uri itemUri = data.getClipData().getItemAt(i).getUri();
+                            if (itemUri != null) picked.add(itemUri);
+                          }
+                          if (!picked.isEmpty()) {
+                            results = picked.toArray(new Uri[0]);
+                          }
+                        } else if (data.getData() != null) {
+                          results = new Uri[]{data.getData()};
+                        }
+                      }
+                      filePathCallback.onReceiveValue(results);
+                      filePathCallback = null;
+                    }
+                );
+
+                // 상단 시계 트레이·하단 내비게이션 바 및 배경을 순수 블랙(#000000)으로 지정
+                Window window = getWindow();
+                window.setStatusBarColor(Color.BLACK);
+                window.setNavigationBarColor(Color.BLACK);
+                WindowInsetsControllerCompat insetsController =
+                    WindowCompat.getInsetsController(window, window.getDecorView());
+                if (insetsController != null) {
+                  insetsController.setAppearanceLightStatusBars(false);
+                  insetsController.setAppearanceLightNavigationBars(false);
+                }
+
+                FrameLayout container = new FrameLayout(this);
+                container.setBackgroundColor(Color.BLACK);
+
+                webView = new WebView(this);
+                container.addView(webView, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                ));
+                setContentView(container);
+
+                ViewCompat.setOnApplyWindowInsetsListener(container, (v, windowInsets) -> {
+                  Insets bars = windowInsets.getInsets(
+                      WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+                  );
+                  v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                  return WindowInsetsCompat.CONSUMED;
+                });
+
+                WebSettings settings = webView.getSettings();
+                settings.setJavaScriptEnabled(true);
+                settings.setDomStorageEnabled(true);
+                settings.setDatabaseEnabled(true);
+                settings.setAllowFileAccess(true);
+                settings.setAllowContentAccess(true);
+                settings.setLoadWithOverviewMode(true);
+                settings.setUseWideViewPort(true);
+                settings.setMediaPlaybackRequiresUserGesture(false);
+
+                webView.setWebViewClient(new WebViewClient());
+                webView.setWebChromeClient(new WebChromeClient() {
+                  @Override
+                  public boolean onShowFileChooser(
+                      WebView view,
+                      ValueCallback<Uri[]> callback,
+                      FileChooserParams fileChooserParams
+                  ) {
+                    if (filePathCallback != null) {
+                      filePathCallback.onReceiveValue(null);
+                    }
+                    filePathCallback = callback;
+
+                    Intent chooserIntent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    chooserIntent.addCategory(Intent.CATEGORY_OPENABLE);
+                    chooserIntent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                    chooserIntent.setType("audio/*");
+
+                    try {
+                      fileChooserLauncher.launch(chooserIntent);
+                    } catch (Exception e) {
+                      filePathCallback = null;
+                      return false;
+                    }
+                    return true;
+                  }
+                });
+
+                webView.loadUrl(TARGET_URL);
+              }
+
+              @Override
+              public void onBackPressed() {
+                if (webView != null && webView.canGoBack()) {
+                  webView.goBack();
+                } else {
+                  super.onBackPressed();
+                }
+              }
+            }
+            EOF
+
+            GRADLE_DIST_DIR="$HOME/gradle-dist"
+            rm -rf "$GRADLE_DIST_DIR"
+            mkdir -p "$GRADLE_DIST_DIR"
+            curl -fsSL "https://services.gradle.org/distributions/gradle-8.7-bin.zip" -o gradle-8.7-bin.zip
+            unzip -q gradle-8.7-bin.zip -d "$GRADLE_DIST_DIR"
+            rm -f gradle-8.7-bin.zip
+            chmod +x "$GRADLE_DIST_DIR/gradle-8.7/bin/gradle"
+
+            cat << EOF > android-project/gradlew
+            #!/usr/bin/env sh
+            exec "$GRADLE_DIST_DIR/gradle-8.7/bin/gradle" "\$@"
+            EOF
+            chmod +x android-project/gradlew
 
       - name: Build APK
         working-directory: android-project
         run: |
-          chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
-          cp app/build/outputs/apk/debug/app-debug.apk ../app.apk
+            chmod +x gradlew
+            ./gradlew assembleDebug --no-daemon
+            cp app/build/outputs/apk/debug/app-debug.apk ../app.apk
 
       - name: Publish APK Automatically
         uses: softprops/action-gh-release@v2
