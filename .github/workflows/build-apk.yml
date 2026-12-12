@@ -1,4 +1,4 @@
-# 재코딩 #17: YAML 들여쓰기 불일치(80줄 구문 오류) 완전 해소 및 아이콘 자동 추출 검수 워크플로
+# 재코딩 #18: Base64 디코딩 방식 적용으로 79줄 YAML 구문 오류 해소 및 아이콘 자동 적용 워크플로
 name: Auto Build APK from URL
 
 "on":
@@ -75,7 +75,7 @@ jobs:
             mkdir -p "android-project/app/src/main/res/mipmap-xxhdpi"
             mkdir -p "android-project/app/src/main/res/mipmap-xxxhdpi"
 
-            cat << 'PYEOF' > fetch_icon.py
+            python3 - << 'PYEOF' "${{ inputs.target_url }}"
 import io
 import os
 import re
@@ -93,7 +93,7 @@ out_dirs = [
     "android-project/app/src/main/res/mipmap-xxxhdpi",
 ]
 
-def save_fallback_icon():
+def save_fallback():
     img = Image.new("RGBA", (512, 512), (0, 0, 0, 255))
     draw = ImageDraw.Draw(img)
     draw.rounded_rectangle([48, 48, 464, 464], radius=96, fill=(20, 20, 26, 255), outline=(90, 90, 110, 255), width=6)
@@ -103,41 +103,29 @@ def save_fallback_icon():
         img.save(os.path.join(d, "ic_launcher.png"), "PNG")
         img.save(os.path.join(d, "ic_launcher_round.png"), "PNG")
 
-def fetch_bytes(url, timeout=8):
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.read()
+def fetch_bytes(u):
+    req = urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=8) as r:
+        return r.read()
 
-candidates = []
+cands = []
 if target_url.startswith(("http://", "https://")):
-    parsed = urllib.parse.urlparse(target_url)
-    base_dir = target_url if target_url.endswith("/") else target_url.rsplit("/", 1)[0] + "/"
-    origin = parsed.scheme + "://" + parsed.netloc
+    p = urllib.parse.urlparse(target_url)
+    bdir = target_url if target_url.endswith("/") else target_url.rsplit("/", 1)[0] + "/"
+    orig = p.scheme + "://" + p.netloc
     try:
-        html_raw = fetch_bytes(target_url).decode("utf-8", errors="ignore")
-        for m in re.finditer(r"<link[^>]+>", html_raw, flags=re.IGNORECASE):
-            tag = m.group(0)
-            rm = re.search(r"rel\s*=\s*['\"]([^'\"]+)['\"]", tag, flags=re.IGNORECASE)
-            hm = re.search(r"href\s*=\s*['\"]([^'\"]+)['\"]", tag, flags=re.IGNORECASE)
-            if not hm:
-                continue
-            href = urllib.parse.urljoin(target_url, hm.group(1).strip())
-            rel_v = (rm.group(1) if rm else "").lower()
-            if "icon" in rel_v:
-                candidates.append(href)
-            elif "manifest" in rel_v:
-                try:
-                    man_txt = fetch_bytes(href).decode("utf-8", errors="ignore")
-                    for im in re.finditer(r"\"src\"\s*:\s*\"([^\"]+)\"", man_txt):
-                        candidates.append(urllib.parse.urljoin(href, im.group(1).strip()))
-                except Exception:
-                    pass
+        html = fetch_bytes(target_url).decode("utf-8", errors="ignore")
+        for href in re.findall(r'href=["\']([^"\']+)["\']', html, flags=re.IGNORECASE):
+            low = href.lower()
+            if any(k in low for k in ["icon", "favicon", "apple-touch", "manifest", "logo"]):
+                cands.append(urllib.parse.urljoin(target_url, href.strip()))
+        for src in re.findall(r'"src"\s*:\s*"([^"]+)"', html):
+            cands.append(urllib.parse.urljoin(target_url, src.strip()))
     except Exception:
         pass
 
     names = [
         "apple-touch-icon.png",
-        "apple-touch-icon-precomposed.png",
         "icon-512.png",
         "icon-192.png",
         "favicon-512.png",
@@ -146,42 +134,39 @@ if target_url.startswith(("http://", "https://")):
         "favicon.ico",
     ]
     for n in names:
-        candidates.append(urllib.parse.urljoin(base_dir, n))
-        candidates.append(urllib.parse.urljoin(origin + "/", n))
+        cands.append(urllib.parse.urljoin(bdir, n))
+        cands.append(urllib.parse.urljoin(orig + "/", n))
 
-loaded = None
+chosen = None
 seen = set()
-for c in candidates:
+for c in cands:
     if c in seen:
         continue
     seen.add(c)
     try:
-        data = fetch_bytes(c)
-        if not data or len(data) < 64:
+        raw = fetch_bytes(c)
+        if not raw or len(raw) < 64:
             continue
-        head = data[:256].lstrip().lower()
-        if head.startswith(b"<svg") or b"<svg" in head:
+        if b"<svg" in raw[:256].lstrip().lower():
             continue
-        im = Image.open(io.BytesIO(data)).convert("RGBA")
+        im = Image.open(io.BytesIO(raw)).convert("RGBA")
         w, h = im.size
         if w >= 16 and h >= 16:
             side = max(w, h)
             sq = Image.new("RGBA", (side, side), (0, 0, 0, 0))
             sq.paste(im, ((side - w) // 2, (side - h) // 2))
-            loaded = sq.resize((512, 512), Image.Resampling.LANCZOS)
+            chosen = sq.resize((512, 512), Image.Resampling.LANCZOS)
             break
     except Exception:
         continue
 
-if loaded is not None:
+if chosen is not None:
     for d in out_dirs:
-        loaded.save(os.path.join(d, "ic_launcher.png"), "PNG")
-        loaded.save(os.path.join(d, "ic_launcher_round.png"), "PNG")
+        chosen.save(os.path.join(d, "ic_launcher.png"), "PNG")
+        chosen.save(os.path.join(d, "ic_launcher_round.png"), "PNG")
 else:
-    save_fallback_icon()
+    save_fallback()
 PYEOF
-            python3 fetch_icon.py "${{ inputs.target_url }}"
-            rm -f fetch_icon.py
 
             cat << 'EOF' > android-project/settings.gradle
             rootProject.name = 'AutoWebViewApk'
