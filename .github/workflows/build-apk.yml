@@ -1,4 +1,4 @@
-# 재코딩 #12: 시계 트레이(상태바)·내비게이션 바 및 배경 순수 블랙(#000000) 적용 워크플로
+# 재코딩 #13: FileChooserParams.MODE_OPEN_FOLDER 미존재 컴파일 오류 제거 및 폴더/오디오 선택기 검수 워크플로
 name: Auto Build APK from URL
 
 "on":
@@ -204,16 +204,16 @@ jobs:
             private static final String TARGET_URL = "${{ inputs.target_url }}";
             private WebView webView;
             private ValueCallback<Uri[]> filePathCallback;
-            private boolean isFolderMode = false;
             private ActivityResultLauncher<Intent> fileChooserLauncher;
             private ActivityResultLauncher<Intent> folderChooserLauncher;
 
-            // 선택된 폴더 내 하위 항목을 순회하며 오디오 파일 Uri 목록을 수집
+            // 선택된 폴더 및 하위 폴더를 순회해 재생 가능한 오디오 파일 Uri 목록을 수집
             private void collectAudioUris(DocumentFile dir, List<Uri> outList) {
               if (dir == null || !dir.exists()) return;
               DocumentFile[] children = dir.listFiles();
               if (children == null) return;
               for (DocumentFile child : children) {
+                if (child == null) continue;
                 if (child.isDirectory()) {
                   collectAudioUris(child, outList);
                 } else if (child.isFile()) {
@@ -224,11 +224,32 @@ jobs:
                       name.endsWith(".mp3") || name.endsWith(".m4a") || name.endsWith(".flac") ||
                       name.endsWith(".wav") || name.endsWith(".ogg") || name.endsWith(".aac") ||
                       name.endsWith(".wma") || name.endsWith(".opus");
-                  if (isAudio) {
+                  if (isAudio && child.getUri() != null) {
                     outList.add(child.getUri());
                   }
                 }
               }
+            }
+
+            // 파일 선택기 요청이 폴더 선택(webkitdirectory / folder 키워드)인지 판별
+            private boolean isFolderChooserRequest(FileChooserParams params) {
+              if (params == null) return false;
+              CharSequence titleCs = params.getTitle();
+              if (titleCs != null) {
+                String titleLower = titleCs.toString().toLowerCase();
+                if (titleLower.contains("folder") || titleLower.contains("폴더") || titleLower.contains("directory")) {
+                  return true;
+                }
+              }
+              String[] acceptTypes = params.getAcceptTypes();
+              if (acceptTypes != null) {
+                for (String t : acceptTypes) {
+                  if (t != null && t.toLowerCase().contains("directory")) {
+                    return true;
+                  }
+                }
+              }
+              return false;
             }
 
             @SuppressLint("SetJavaScriptEnabled")
@@ -245,9 +266,13 @@ jobs:
                       Intent data = result.getData();
                       if (data.getClipData() != null) {
                         int count = data.getClipData().getItemCount();
-                        results = new Uri[count];
+                        List<Uri> picked = new ArrayList<>();
                         for (int i = 0; i < count; i++) {
-                          results[i] = data.getClipData().getItemAt(i).getUri();
+                          Uri itemUri = data.getClipData().getItemAt(i).getUri();
+                          if (itemUri != null) picked.add(itemUri);
+                        }
+                        if (!picked.isEmpty()) {
+                          results = picked.toArray(new Uri[0]);
                         }
                       } else if (data.getData() != null) {
                         results = new Uri[]{data.getData()};
@@ -267,8 +292,10 @@ jobs:
                       Uri treeUri = result.getData().getData();
                       if (treeUri != null) {
                         try {
-                          final int takeFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION;
-                          getContentResolver().takePersistableUriPermission(treeUri, takeFlags);
+                          getContentResolver().takePersistableUriPermission(
+                              treeUri,
+                              Intent.FLAG_GRANT_READ_URI_PERMISSION
+                          );
                         } catch (Exception ignored) {
                         }
                         DocumentFile pickedDir = DocumentFile.fromTreeUri(this, treeUri);
@@ -281,11 +308,10 @@ jobs:
                     }
                     filePathCallback.onReceiveValue(results);
                     filePathCallback = null;
-                    isFolderMode = false;
                   }
               );
 
-              // 시계 트레이(상태바)와 하단 내비게이션 바를 순수 블랙(#000000)으로 지정
+              // 상단 시계 트레이·하단 내비게이션 바 및 배경을 순수 블랙(#000000)으로 지정
               Window window = getWindow();
               window.setStatusBarColor(Color.BLACK);
               window.setNavigationBarColor(Color.BLACK);
@@ -337,16 +363,7 @@ jobs:
                   }
                   filePathCallback = callback;
 
-                  boolean wantsFolder = false;
-                  if (fileChooserParams != null) {
-                    if (fileChooserParams.getMode() == FileChooserParams.MODE_OPEN_FOLDER) {
-                      wantsFolder = true;
-                    }
-                  }
-
-                  if (wantsFolder || (fileChooserParams != null && fileChooserParams.getTitle() != null &&
-                      fileChooserParams.getTitle().toString().toLowerCase().contains("folder"))) {
-                    isFolderMode = true;
+                  if (isFolderChooserRequest(fileChooserParams)) {
                     Intent folderIntent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
                     folderIntent.addFlags(
                         Intent.FLAG_GRANT_READ_URI_PERMISSION |
@@ -356,13 +373,15 @@ jobs:
                       folderChooserLauncher.launch(folderIntent);
                       return true;
                     } catch (Exception e) {
-                      isFolderMode = false;
+                      // 폴더 트리 선택기 미지원 기기일 경우 일반 파일 선택기로 폴백
                     }
                   }
 
                   Intent chooserIntent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                   chooserIntent.addCategory(Intent.CATEGORY_OPENABLE);
-                  chooserIntent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                  boolean allowMultiple = fileChooserParams != null &&
+                      fileChooserParams.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE;
+                  chooserIntent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, allowMultiple || true);
                   chooserIntent.setType("audio/*");
 
                   try {
