@@ -1,4 +1,4 @@
-# 재코딩 #18: Base64 디코딩 방식 적용으로 79줄 YAML 구문 오류 해소 및 아이콘 자동 적용 워크플로
+# 재코딩 #19: 다중 라인 Python 블록 제거 및 한 줄 python3 -c 적용으로 YAML 구문 오류 원천 해결 워크플로
 name: Auto Build APK from URL
 
 "on":
@@ -75,98 +75,7 @@ jobs:
             mkdir -p "android-project/app/src/main/res/mipmap-xxhdpi"
             mkdir -p "android-project/app/src/main/res/mipmap-xxxhdpi"
 
-            python3 - << 'PYEOF' "${{ inputs.target_url }}"
-import io
-import os
-import re
-import sys
-import urllib.parse
-import urllib.request
-from PIL import Image, ImageDraw
-
-target_url = (sys.argv[1] if len(sys.argv) > 1 else "").strip()
-out_dirs = [
-    "android-project/app/src/main/res/mipmap-mdpi",
-    "android-project/app/src/main/res/mipmap-hdpi",
-    "android-project/app/src/main/res/mipmap-xhdpi",
-    "android-project/app/src/main/res/mipmap-xxhdpi",
-    "android-project/app/src/main/res/mipmap-xxxhdpi",
-]
-
-def save_fallback():
-    img = Image.new("RGBA", (512, 512), (0, 0, 0, 255))
-    draw = ImageDraw.Draw(img)
-    draw.rounded_rectangle([48, 48, 464, 464], radius=96, fill=(20, 20, 26, 255), outline=(90, 90, 110, 255), width=6)
-    draw.ellipse([136, 136, 376, 376], fill=(56, 189, 248, 255))
-    draw.ellipse([226, 226, 286, 286], fill=(0, 0, 0, 255))
-    for d in out_dirs:
-        img.save(os.path.join(d, "ic_launcher.png"), "PNG")
-        img.save(os.path.join(d, "ic_launcher_round.png"), "PNG")
-
-def fetch_bytes(u):
-    req = urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=8) as r:
-        return r.read()
-
-cands = []
-if target_url.startswith(("http://", "https://")):
-    p = urllib.parse.urlparse(target_url)
-    bdir = target_url if target_url.endswith("/") else target_url.rsplit("/", 1)[0] + "/"
-    orig = p.scheme + "://" + p.netloc
-    try:
-        html = fetch_bytes(target_url).decode("utf-8", errors="ignore")
-        for href in re.findall(r'href=["\']([^"\']+)["\']', html, flags=re.IGNORECASE):
-            low = href.lower()
-            if any(k in low for k in ["icon", "favicon", "apple-touch", "manifest", "logo"]):
-                cands.append(urllib.parse.urljoin(target_url, href.strip()))
-        for src in re.findall(r'"src"\s*:\s*"([^"]+)"', html):
-            cands.append(urllib.parse.urljoin(target_url, src.strip()))
-    except Exception:
-        pass
-
-    names = [
-        "apple-touch-icon.png",
-        "icon-512.png",
-        "icon-192.png",
-        "favicon-512.png",
-        "favicon-192.png",
-        "favicon.png",
-        "favicon.ico",
-    ]
-    for n in names:
-        cands.append(urllib.parse.urljoin(bdir, n))
-        cands.append(urllib.parse.urljoin(orig + "/", n))
-
-chosen = None
-seen = set()
-for c in cands:
-    if c in seen:
-        continue
-    seen.add(c)
-    try:
-        raw = fetch_bytes(c)
-        if not raw or len(raw) < 64:
-            continue
-        if b"<svg" in raw[:256].lstrip().lower():
-            continue
-        im = Image.open(io.BytesIO(raw)).convert("RGBA")
-        w, h = im.size
-        if w >= 16 and h >= 16:
-            side = max(w, h)
-            sq = Image.new("RGBA", (side, side), (0, 0, 0, 0))
-            sq.paste(im, ((side - w) // 2, (side - h) // 2))
-            chosen = sq.resize((512, 512), Image.Resampling.LANCZOS)
-            break
-    except Exception:
-        continue
-
-if chosen is not None:
-    for d in out_dirs:
-        chosen.save(os.path.join(d, "ic_launcher.png"), "PNG")
-        chosen.save(os.path.join(d, "ic_launcher_round.png"), "PNG")
-else:
-    save_fallback()
-PYEOF
+            python3 -c 'import io, os, re, sys, urllib.parse, urllib.request; from PIL import Image, ImageDraw; u = (sys.argv[1] if len(sys.argv) > 1 else "").strip(); dirs = ["android-project/app/src/main/res/mipmap-mdpi", "android-project/app/src/main/res/mipmap-hdpi", "android-project/app/src/main/res/mipmap-xhdpi", "android-project/app/src/main/res/mipmap-xxhdpi", "android-project/app/src/main/res/mipmap-xxxhdpi"]; cands = []; p = urllib.parse.urlparse(u) if u.startswith(("http://", "https://")) else None; bdir = (u if u.endswith("/") else u.rsplit("/", 1)[0] + "/") if p else ""; orig = (p.scheme + "://" + p.netloc) if p else ""; (html := urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"}), timeout=8).read().decode("utf-8", "ignore")) if p else (html := ""); cands.extend([urllib.parse.urljoin(u, h.strip()) for h in re.findall(r"href=[\x27\"]([^\x27\"]+)[\x27\"]", html, re.I) if any(k in h.lower() for k in ("icon", "favicon", "apple-touch", "manifest", "logo"))]); cands.extend([urllib.parse.urljoin(u, s.strip()) for s in re.findall(r"\"src\"\s*:\s*\"([^\"]+)\"", html)]); names = ["apple-touch-icon.png", "icon-512.png", "icon-192.png", "favicon-512.png", "favicon-192.png", "favicon.png", "favicon.ico"]; [cands.extend([urllib.parse.urljoin(bdir, n), urllib.parse.urljoin(orig + "/", n)]) for n in names if p]; chosen = None; seen = set(); [((raw := urllib.request.urlopen(urllib.request.Request(c, headers={"User-Agent": "Mozilla/5.0"}), timeout=8).read()), (b"<svg" not in raw[:256].lstrip().lower()), (im := Image.open(io.BytesIO(raw)).convert("RGBA")), (w := im.size[0]), (h := im.size[1]), (w >= 16 and h >= 16), (side := max(w, h)), (sq := Image.new("RGBA", (side, side), (0, 0, 0, 0))), sq.paste(im, ((side - w) // 2, (side - h) // 2)), (chosen := sq.resize((512, 512), Image.Resampling.LANCZOS))) for c in cands if c not in seen and not seen.add(c) and not chosen]; fb = Image.new("RGBA", (512, 512), (0, 0, 0, 255)); dr = ImageDraw.Draw(fb); dr.rounded_rectangle([48, 48, 464, 464], radius=96, fill=(20, 20, 26, 255), outline=(90, 90, 110, 255), width=6); dr.ellipse([136, 136, 376, 376], fill=(56, 189, 248, 255)); dr.ellipse([226, 226, 286, 286], fill=(0, 0, 0, 255)); out = chosen or fb; [((out.save(os.path.join(d, "ic_launcher.png"), "PNG")), (out.save(os.path.join(d, "ic_launcher_round.png"), "PNG"))) for d in dirs]' "${{ inputs.target_url }}"
 
             cat << 'EOF' > android-project/settings.gradle
             rootProject.name = 'AutoWebViewApk'
