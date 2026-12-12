@@ -1,4 +1,4 @@
-# 재코딩 #7: Kotlin stdlib 중복 클래스(Duplicate class) 충돌 해결 및 APK 빌드 안정화 워크플로
+# 재코딩 #8: Android 15(targetSdk 35) 상단 상태바(시계 트레이) 침범 및 터치 불가 해결 워크플로
 name: Auto Build APK from URL
 
 "on":
@@ -138,8 +138,6 @@ jobs:
           dependencies {
             implementation 'androidx.appcompat:appcompat:1.7.0'
             implementation 'androidx.webkit:webkit:1.11.0'
-            implementation 'org.jetbrains.kotlin:kotlin-stdlib:1.8.22'
-            implementation 'org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.22'
           }
           EOF
 
@@ -156,7 +154,7 @@ jobs:
             <application
               android:label="@string/app_name"
               android:usesCleartextTraffic="true"
-              android:theme="@style/Theme.AppCompat.Light.NoActionBar">
+              android:theme="@style/Theme.AppCompat.NoActionBar">
               <activity
                 android:name=".MainActivity"
                 android:exported="true"
@@ -174,12 +172,20 @@ jobs:
           package $PKG;
 
           import android.annotation.SuppressLint;
+          import android.graphics.Color;
           import android.os.Bundle;
+          import android.view.Window;
           import android.webkit.WebChromeClient;
           import android.webkit.WebSettings;
           import android.webkit.WebView;
           import android.webkit.WebViewClient;
+          import android.widget.FrameLayout;
           import androidx.appcompat.app.AppCompatActivity;
+          import androidx.core.graphics.Insets;
+          import androidx.core.view.ViewCompat;
+          import androidx.core.view.WindowCompat;
+          import androidx.core.view.WindowInsetsCompat;
+          import androidx.core.view.WindowInsetsControllerCompat;
 
           public class MainActivity extends AppCompatActivity {
             private static final String TARGET_URL = "${{ inputs.target_url }}";
@@ -189,8 +195,35 @@ jobs:
             @Override
             protected void onCreate(Bundle savedInstanceState) {
               super.onCreate(savedInstanceState);
+
+              Window window = getWindow();
+              window.setStatusBarColor(Color.parseColor("#0F172A"));
+              window.setNavigationBarColor(Color.parseColor("#0F172A"));
+              WindowInsetsControllerCompat insetsController =
+                  WindowCompat.getInsetsController(window, window.getDecorView());
+              if (insetsController != null) {
+                insetsController.setAppearanceLightStatusBars(false);
+                insetsController.setAppearanceLightNavigationBars(false);
+              }
+
+              FrameLayout container = new FrameLayout(this);
+              container.setBackgroundColor(Color.parseColor("#0F172A"));
+
               webView = new WebView(this);
-              setContentView(webView);
+              container.addView(webView, new FrameLayout.LayoutParams(
+                  FrameLayout.LayoutParams.MATCH_PARENT,
+                  FrameLayout.LayoutParams.MATCH_PARENT
+              ));
+              setContentView(container);
+
+              // 상단 시계 트레이(statusBars), 카메라 컷아웃, 하단 내비게이션 바 영역만큼 패딩 확보
+              ViewCompat.setOnApplyWindowInsetsListener(container, (v, windowInsets) -> {
+                Insets bars = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+                );
+                v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                return WindowInsetsCompat.CONSUMED;
+              });
 
               WebSettings settings = webView.getSettings();
               settings.setJavaScriptEnabled(true);
