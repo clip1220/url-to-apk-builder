@@ -1,4 +1,4 @@
-# 재코딩 #9: WebView 폴더/파일 선택기(onShowFileChooser) 및 음악 폴더 접근 권한 추가 워크플로
+# 재코딩 #10: 폴더 불러오기(ACTION_OPEN_DOCUMENT_TREE + DocumentFile) 지원 및 setup-java@v5 업그레이드 워크플로
 name: Auto Build APK from URL
 
 "on":
@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Setup JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -138,6 +138,7 @@ jobs:
           dependencies {
             implementation 'androidx.appcompat:appcompat:1.7.0'
             implementation 'androidx.activity:activity:1.9.3'
+            implementation 'androidx.documentfile:documentfile:1.0.1'
             implementation 'androidx.webkit:webkit:1.11.0'
           }
           EOF
@@ -195,12 +196,38 @@ jobs:
           import androidx.core.view.WindowCompat;
           import androidx.core.view.WindowInsetsCompat;
           import androidx.core.view.WindowInsetsControllerCompat;
+          import androidx.documentfile.provider.DocumentFile;
+          import java.util.ArrayList;
+          import java.util.List;
 
           public class MainActivity extends AppCompatActivity {
             private static final String TARGET_URL = "${{ inputs.target_url }}";
             private WebView webView;
             private ValueCallback<Uri[]> filePathCallback;
+            private boolean isFolderMode = false;
             private ActivityResultLauncher<Intent> fileChooserLauncher;
+            private ActivityResultLauncher<Intent> folderChooserLauncher;
+
+            private void collectAudioUris(DocumentFile dir, List<Uri> outList) {
+              if (dir == null || !dir.exists()) return;
+              DocumentFile[] children = dir.listFiles();
+              if (children == null) return;
+              for (DocumentFile child : children) {
+                if (child.isDirectory()) {
+                  collectAudioUris(child, outList);
+                } else if (child.isFile()) {
+                  String mime = child.getType();
+                  String name = child.getName() != null ? child.getName().toLowerCase() : "";
+                  boolean isAudio = (mime != null && mime.startsWith("audio/")) ||
+                      name.endsWith(".mp3") || name.endsWith(".m4a") || name.endsWith(".flac") ||
+                      name.endsWith(".wav") || name.endsWith(".ogg") || name.endsWith(".aac") ||
+                      name.endsWith(".wma") || name.endsWith(".opus");
+                  if (isAudio) {
+                    outList.add(child.getUri());
+                  }
+                }
+              }
+            }
 
             @SuppressLint("SetJavaScriptEnabled")
             @Override
@@ -226,6 +253,33 @@ jobs:
                     }
                     filePathCallback.onReceiveValue(results);
                     filePathCallback = null;
+                  }
+              );
+
+              folderChooserLauncher = registerForActivityResult(
+                  new ActivityResultContracts.StartActivityForResult(),
+                  result -> {
+                    if (filePathCallback == null) return;
+                    Uri[] results = null;
+                    if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {
+                      Uri treeUri = result.getData().getData();
+                      if (treeUri != null) {
+                        try {
+                          final int takeFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION;
+                          getContentResolver().takePersistableUriPermission(treeUri, takeFlags);
+                        } catch (Exception ignored) {
+                        }
+                        DocumentFile pickedDir = DocumentFile.fromTreeUri(this, treeUri);
+                        List<Uri> audioList = new ArrayList<>();
+                        collectAudioUris(pickedDir, audioList);
+                        if (!audioList.isEmpty()) {
+                          results = audioList.toArray(new Uri[0]);
+                        }
+                      }
+                    }
+                    filePathCallback.onReceiveValue(results);
+                    filePathCallback = null;
+                    isFolderMode = false;
                   }
               );
 
@@ -279,6 +333,38 @@ jobs:
                     filePathCallback.onReceiveValue(null);
                   }
                   filePathCallback = callback;
+
+                  boolean wantsFolder = false;
+                  if (fileChooserParams != null) {
+                    if (fileChooserParams.getMode() == FileChooserParams.MODE_OPEN_FOLDER) {
+                      wantsFolder = true;
+                    }
+                    String[] acceptTypes = fileChooserParams.getAcceptTypes();
+                    if (acceptTypes != null) {
+                      for (String t : acceptTypes) {
+                        if (t != null && (t.contains("directory") || t.equals("*/*"))) {
+                          // webkitdirectory 입력 요소는 acceptTypes가 비어 있거나 */*로 넘어오는 경우가 많음
+                        }
+                      }
+                    }
+                  }
+
+                  // 폴더 선택 버튼/입력은 ACTION_OPEN_DOCUMENT_TREE로 폴더 트리 선택기를 띄움
+                  if (wantsFolder || (fileChooserParams != null && fileChooserParams.getTitle() != null &&
+                      fileChooserParams.getTitle().toLowerCase().contains("folder"))) {
+                    isFolderMode = true;
+                    Intent folderIntent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                    folderIntent.addFlags(
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION |
+                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                    );
+                    try {
+                      folderChooserLauncher.launch(folderIntent);
+                      return true;
+                    } catch (Exception e) {
+                      isFolderMode = false;
+                    }
+                  }
 
                   Intent chooserIntent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                   chooserIntent.addCategory(Intent.CATEGORY_OPENABLE);
