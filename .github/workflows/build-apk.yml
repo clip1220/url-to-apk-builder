@@ -1,4 +1,4 @@
-# 재코딩 #14: WebChromeClient.FileChooserParams 타입 지정 오류 수정 및 빌드 안정화 워크플로
+# 재코딩 #15: 폴더 선택 기능 제거(파일 다중 선택 유지) 및 target_url 폴더/코드 내 지정 아이콘 자동 적용 워크플로
 name: Auto Build APK from URL
 
 "on":
@@ -69,6 +69,128 @@ jobs:
 
           mkdir -p "android-project/app/src/main/java/$PKG_PATH"
           mkdir -p "android-project/app/src/main/res/values"
+          mkdir -p "android-project/app/src/main/res/mipmap-mdpi"
+          mkdir -p "android-project/app/src/main/res/mipmap-hdpi"
+          mkdir -p "android-project/app/src/main/res/mipmap-xhdpi"
+          mkdir -p "android-project/app/src/main/res/mipmap-xxhdpi"
+          mkdir -p "android-project/app/src/main/res/mipmap-xxxhdpi"
+
+          # target_url의 폴더 및 HTML/Manifest 코드에서 지정된 아이콘 후보를 탐색해 다운로드
+          python3 - << 'PYEOF'
+import os
+import re
+import urllib.parse
+import urllib.request
+from PIL import Image, ImageDraw
+
+target_url = os.environ.get("TARGET_URL_ENV", "").strip()
+out_dirs = [
+    "android-project/app/src/main/res/mipmap-mdpi",
+    "android-project/app/src/main/res/mipmap-hdpi",
+    "android-project/app/src/main/res/mipmap-xhdpi",
+    "android-project/app/src/main/res/mipmap-xxhdpi",
+    "android-project/app/src/main/res/mipmap-xxxhdpi",
+]
+
+def save_fallback_icon():
+    img = Image.new("RGBA", (512, 512), (10, 10, 14, 255))
+    draw = ImageDraw.Draw(img)
+    draw.rounded_rectangle([48, 48, 464, 464], radius=96, fill=(24, 24, 32, 255), outline=(90, 90, 110, 255), width=6)
+    draw.ellipse([136, 136, 376, 376], fill=(56, 189, 248, 255))
+    draw.ellipse([226, 226, 286, 286], fill=(10, 10, 14, 255))
+    for d in out_dirs:
+        img.save(os.path.join(d, "ic_launcher.png"), "PNG")
+        img.save(os.path.join(d, "ic_launcher_round.png"), "PNG")
+
+def fetch_bytes(url, timeout=8):
+    req = urllib.request.Request(
+        url,
+        headers={"User-Agent": "Mozilla/5.0 (Android WebView Icon Fetcher)"}
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read()
+
+candidates = []
+if target_url.startswith(("http://", "https://")):
+    parsed = urllib.parse.urlparse(target_url)
+    base_dir = target_url if target_url.endswith("/") else target_url.rsplit("/", 1)[0] + "/"
+    origin = f"{parsed.scheme}://{parsed.netloc}"
+
+    # 1) HTML 코드 내부 <link rel="...icon..."> 및 manifest 경로 추출
+    try:
+        html_raw = fetch_bytes(target_url).decode("utf-8", errors="ignore")
+        for match in re.finditer(r'<link[^>]+>', html_raw, flags=re.IGNORECASE):
+            tag = match.group(0)
+            rel_m = re.search(r'rel\s*=\s*["\']([^"\']+)["\']', tag, flags=re.IGNORECASE)
+            href_m = re.search(r'href\s*=\s*["\']([^"\']+)["\']', tag, flags=re.IGNORECASE)
+            if not href_m:
+                continue
+            href = urllib.parse.urljoin(target_url, href_m.group(1).strip())
+            rel_val = (rel_m.group(1) if rel_m else "").lower()
+            if "icon" in rel_val:
+                candidates.append(href)
+            elif "manifest" in rel_val:
+                try:
+                    man_txt = fetch_bytes(href).decode("utf-8", errors="ignore")
+                    for icon_m in re.finditer(r'"src"\s*:\s*"([^"]+)"', man_txt):
+                        candidates.append(urllib.parse.urljoin(href, icon_m.group(1).strip()))
+                except Exception:
+                    pass
+    except Exception:
+        pass
+
+    # 2) target_url 폴더 및 루트 내 일반 아이콘 파일명 후보 추가
+    common_names = [
+        "apple-touch-icon.png",
+        "apple-touch-icon-precomposed.png",
+        "icon-512.png",
+        "icon-192.png",
+        "favicon-512.png",
+        "favicon-192.png",
+        "favicon.png",
+        "favicon.ico",
+    ]
+    for name in common_names:
+        candidates.append(urllib.parse.urljoin(base_dir, name))
+    for name in common_names:
+        candidates.append(urllib.parse.urljoin(origin + "/", name))
+
+loaded_img = None
+seen = set()
+for cand in candidates:
+    if cand in seen:
+        continue
+    seen.add(cand)
+    try:
+        data = fetch_bytes(cand)
+        if not data or len(data) < 64:
+            continue
+        # SVG 텍스트인 경우 비트맵 변환 없이 건너뜀
+        head = data[:256].lstrip().lower()
+        if head.startswith(b"<svg") or b"<svg" in head:
+            continue
+        import io
+        im = Image.open(io.BytesIO(data)).convert("RGBA")
+        w, h = im.size
+        if w >= 16 and h >= 16:
+            # 정사각형 캔버스 중앙 배치로 비율 왜곡 방지
+            side = max(w, h)
+            square = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+            square.paste(im, ((side - w) // 2, (side - h) // 2))
+            loaded_img = square.resize((512, 512), Image.Resampling.LANCZOS)
+            break
+    except Exception:
+        continue
+
+if loaded_img is not None:
+    for d in out_dirs:
+        loaded_img.save(os.path.join(d, "ic_launcher.png"), "PNG")
+        loaded_img.save(os.path.join(d, "ic_launcher_round.png"), "PNG")
+else:
+    save_fallback_icon()
+PYEOF
+          env:
+            TARGET_URL_ENV: "${{ inputs.target_url }}"
 
           cat << 'EOF' > android-project/settings.gradle
           rootProject.name = 'AutoWebViewApk'
@@ -138,7 +260,6 @@ jobs:
           dependencies {
             implementation 'androidx.appcompat:appcompat:1.7.0'
             implementation 'androidx.activity:activity:1.9.3'
-            implementation 'androidx.documentfile:documentfile:1.0.1'
             implementation 'androidx.webkit:webkit:1.11.0'
           }
           EOF
@@ -157,6 +278,8 @@ jobs:
             <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
             <application
               android:label="@string/app_name"
+              android:icon="@mipmap/ic_launcher"
+              android:roundIcon="@mipmap/ic_launcher_round"
               android:usesCleartextTraffic="true"
               android:theme="@style/Theme.AppCompat.NoActionBar">
               <activity
@@ -196,7 +319,6 @@ jobs:
           import androidx.core.view.WindowCompat;
           import androidx.core.view.WindowInsetsCompat;
           import androidx.core.view.WindowInsetsControllerCompat;
-          import androidx.documentfile.provider.DocumentFile;
           import java.util.ArrayList;
           import java.util.List;
 
@@ -205,52 +327,6 @@ jobs:
             private WebView webView;
             private ValueCallback<Uri[]> filePathCallback;
             private ActivityResultLauncher<Intent> fileChooserLauncher;
-            private ActivityResultLauncher<Intent> folderChooserLauncher;
-
-            // 선택된 폴더 및 하위 폴더를 순회해 재생 가능한 오디오 파일 Uri 목록을 수집
-            private void collectAudioUris(DocumentFile dir, List<Uri> outList) {
-              if (dir == null || !dir.exists()) return;
-              DocumentFile[] children = dir.listFiles();
-              if (children == null) return;
-              for (DocumentFile child : children) {
-                if (child == null) continue;
-                if (child.isDirectory()) {
-                  collectAudioUris(child, outList);
-                } else if (child.isFile()) {
-                  String mime = child.getType();
-                  CharSequence rawName = child.getName();
-                  String name = rawName != null ? rawName.toString().toLowerCase() : "";
-                  boolean isAudio = (mime != null && mime.startsWith("audio/")) ||
-                      name.endsWith(".mp3") || name.endsWith(".m4a") || name.endsWith(".flac") ||
-                      name.endsWith(".wav") || name.endsWith(".ogg") || name.endsWith(".aac") ||
-                      name.endsWith(".wma") || name.endsWith(".opus");
-                  if (isAudio && child.getUri() != null) {
-                    outList.add(child.getUri());
-                  }
-                }
-              }
-            }
-
-            // 파일 선택기 요청이 폴더 선택인지 판별
-            private boolean isFolderChooserRequest(WebChromeClient.FileChooserParams params) {
-              if (params == null) return false;
-              CharSequence titleCs = params.getTitle();
-              if (titleCs != null) {
-                String titleLower = titleCs.toString().toLowerCase();
-                if (titleLower.contains("folder") || titleLower.contains("폴더") || titleLower.contains("directory")) {
-                  return true;
-                }
-              }
-              String[] acceptTypes = params.getAcceptTypes();
-              if (acceptTypes != null) {
-                for (String t : acceptTypes) {
-                  if (t != null && t.toLowerCase().contains("directory")) {
-                    return true;
-                  }
-                }
-              }
-              return false;
-            }
 
             @SuppressLint("SetJavaScriptEnabled")
             @Override
@@ -276,34 +352,6 @@ jobs:
                         }
                       } else if (data.getData() != null) {
                         results = new Uri[]{data.getData()};
-                      }
-                    }
-                    filePathCallback.onReceiveValue(results);
-                    filePathCallback = null;
-                  }
-              );
-
-              folderChooserLauncher = registerForActivityResult(
-                  new ActivityResultContracts.StartActivityForResult(),
-                  result -> {
-                    if (filePathCallback == null) return;
-                    Uri[] results = null;
-                    if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {
-                      Uri treeUri = result.getData().getData();
-                      if (treeUri != null) {
-                        try {
-                          getContentResolver().takePersistableUriPermission(
-                              treeUri,
-                              Intent.FLAG_GRANT_READ_URI_PERMISSION
-                          );
-                        } catch (Exception ignored) {
-                        }
-                        DocumentFile pickedDir = DocumentFile.fromTreeUri(this, treeUri);
-                        List<Uri> audioList = new ArrayList<>();
-                        collectAudioUris(pickedDir, audioList);
-                        if (!audioList.isEmpty()) {
-                          results = audioList.toArray(new Uri[0]);
-                        }
                       }
                     }
                     filePathCallback.onReceiveValue(results);
@@ -363,25 +411,9 @@ jobs:
                   }
                   filePathCallback = callback;
 
-                  if (isFolderChooserRequest(fileChooserParams)) {
-                    Intent folderIntent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
-                    folderIntent.addFlags(
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION |
-                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
-                    );
-                    try {
-                      folderChooserLauncher.launch(folderIntent);
-                      return true;
-                    } catch (Exception e) {
-                      // 폴더 트리 선택기 미지원 기기일 경우 일반 파일 선택기로 폴백
-                    }
-                  }
-
                   Intent chooserIntent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                   chooserIntent.addCategory(Intent.CATEGORY_OPENABLE);
-                  boolean allowMultiple = fileChooserParams != null &&
-                      fileChooserParams.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE;
-                  chooserIntent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, allowMultiple || true);
+                  chooserIntent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
                   chooserIntent.setType("audio/*");
 
                   try {
