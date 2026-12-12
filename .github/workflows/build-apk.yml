@@ -1,4 +1,4 @@
-# 재코딩 #13: FileChooserParams.MODE_OPEN_FOLDER 미존재 컴파일 오류 제거 및 폴더/오디오 선택기 검수 워크플로
+# 재코딩 #14: WebChromeClient.FileChooserParams 타입 지정 오류 수정 및 빌드 안정화 워크플로
 name: Auto Build APK from URL
 
 "on":
@@ -231,8 +231,8 @@ jobs:
               }
             }
 
-            // 파일 선택기 요청이 폴더 선택(webkitdirectory / folder 키워드)인지 판별
-            private boolean isFolderChooserRequest(FileChooserParams params) {
+            // 파일 선택기 요청이 폴더 선택인지 판별
+            private boolean isFolderChooserRequest(WebChromeClient.FileChooserParams params) {
               if (params == null) return false;
               CharSequence titleCs = params.getTitle();
               if (titleCs != null) {
