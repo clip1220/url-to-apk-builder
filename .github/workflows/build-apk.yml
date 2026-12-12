@@ -1,7 +1,7 @@
-# 재코딩 #5: 공식 gradle 바이너리 직접 실행 및 build.gradle JavaVersion 오타 수정 워크플로
+# 재코딩 #7: Kotlin stdlib 중복 클래스(Duplicate class) 충돌 해결 및 APK 빌드 안정화 워크플로
 name: Auto Build APK from URL
 
-on:
+"on":
   workflow_dispatch:
     inputs:
       target_url:
@@ -55,7 +55,6 @@ jobs:
       - name: Generate Android WebView App Automatically
         run: |
           set -e
-          # 빌드 ID에서 숫자만 추출해 고유 패키지명 자동 생성
           NUM_ID="${{ inputs.build_id }}"
           NUM_ID="${NUM_ID//[^0-9]/}"
           if [ -z "$NUM_ID" ]; then NUM_ID="${{ github.run_number }}"; fi
@@ -90,6 +89,13 @@ jobs:
             repositories {
               google()
               mavenCentral()
+            }
+            configurations.all {
+              resolutionStrategy {
+                force 'org.jetbrains.kotlin:kotlin-stdlib:1.8.22'
+                force 'org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.22'
+                force 'org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.22'
+              }
             }
           }
           EOF
@@ -132,6 +138,8 @@ jobs:
           dependencies {
             implementation 'androidx.appcompat:appcompat:1.7.0'
             implementation 'androidx.webkit:webkit:1.11.0'
+            implementation 'org.jetbrains.kotlin:kotlin-stdlib:1.8.22'
+            implementation 'org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.22'
           }
           EOF
 
@@ -208,7 +216,6 @@ jobs:
           }
           EOF
 
-          # Gradle 8.7 공식 배포판 설치 및 gradlew 실행 래퍼 생성
           GRADLE_DIST_DIR="$HOME/gradle-dist"
           rm -rf "$GRADLE_DIST_DIR"
           mkdir -p "$GRADLE_DIST_DIR"
