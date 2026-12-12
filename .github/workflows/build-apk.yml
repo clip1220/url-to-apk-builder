@@ -1,4 +1,4 @@
-# 재코딩 #8: Android 15(targetSdk 35) 상단 상태바(시계 트레이) 침범 및 터치 불가 해결 워크플로
+# 재코딩 #9: WebView 폴더/파일 선택기(onShowFileChooser) 및 음악 폴더 접근 권한 추가 워크플로
 name: Auto Build APK from URL
 
 "on":
@@ -137,6 +137,7 @@ jobs:
 
           dependencies {
             implementation 'androidx.appcompat:appcompat:1.7.0'
+            implementation 'androidx.activity:activity:1.9.3'
             implementation 'androidx.webkit:webkit:1.11.0'
           }
           EOF
@@ -151,6 +152,8 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.INTERNET" />
+            <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+            <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
             <application
               android:label="@string/app_name"
               android:usesCleartextTraffic="true"
@@ -172,14 +175,20 @@ jobs:
           package $PKG;
 
           import android.annotation.SuppressLint;
+          import android.app.Activity;
+          import android.content.Intent;
           import android.graphics.Color;
+          import android.net.Uri;
           import android.os.Bundle;
           import android.view.Window;
+          import android.webkit.ValueCallback;
           import android.webkit.WebChromeClient;
           import android.webkit.WebSettings;
           import android.webkit.WebView;
           import android.webkit.WebViewClient;
           import android.widget.FrameLayout;
+          import androidx.activity.result.ActivityResultLauncher;
+          import androidx.activity.result.contract.ActivityResultContracts;
           import androidx.appcompat.app.AppCompatActivity;
           import androidx.core.graphics.Insets;
           import androidx.core.view.ViewCompat;
@@ -190,11 +199,35 @@ jobs:
           public class MainActivity extends AppCompatActivity {
             private static final String TARGET_URL = "${{ inputs.target_url }}";
             private WebView webView;
+            private ValueCallback<Uri[]> filePathCallback;
+            private ActivityResultLauncher<Intent> fileChooserLauncher;
 
             @SuppressLint("SetJavaScriptEnabled")
             @Override
             protected void onCreate(Bundle savedInstanceState) {
               super.onCreate(savedInstanceState);
+
+              fileChooserLauncher = registerForActivityResult(
+                  new ActivityResultContracts.StartActivityForResult(),
+                  result -> {
+                    if (filePathCallback == null) return;
+                    Uri[] results = null;
+                    if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {
+                      Intent data = result.getData();
+                      if (data.getClipData() != null) {
+                        int count = data.getClipData().getItemCount();
+                        results = new Uri[count];
+                        for (int i = 0; i < count; i++) {
+                          results[i] = data.getClipData().getItemAt(i).getUri();
+                        }
+                      } else if (data.getData() != null) {
+                        results = new Uri[]{data.getData()};
+                      }
+                    }
+                    filePathCallback.onReceiveValue(results);
+                    filePathCallback = null;
+                  }
+              );
 
               Window window = getWindow();
               window.setStatusBarColor(Color.parseColor("#0F172A"));
@@ -216,7 +249,6 @@ jobs:
               ));
               setContentView(container);
 
-              // 상단 시계 트레이(statusBars), 카메라 컷아웃, 하단 내비게이션 바 영역만큼 패딩 확보
               ViewCompat.setOnApplyWindowInsetsListener(container, (v, windowInsets) -> {
                 Insets bars = windowInsets.getInsets(
                     WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
@@ -229,12 +261,40 @@ jobs:
               settings.setJavaScriptEnabled(true);
               settings.setDomStorageEnabled(true);
               settings.setDatabaseEnabled(true);
+              settings.setAllowFileAccess(true);
+              settings.setAllowContentAccess(true);
               settings.setLoadWithOverviewMode(true);
               settings.setUseWideViewPort(true);
               settings.setMediaPlaybackRequiresUserGesture(false);
 
               webView.setWebViewClient(new WebViewClient());
-              webView.setWebChromeClient(new WebChromeClient());
+              webView.setWebChromeClient(new WebChromeClient() {
+                @Override
+                public boolean onShowFileChooser(
+                    WebView view,
+                    ValueCallback<Uri[]> callback,
+                    FileChooserParams fileChooserParams
+                ) {
+                  if (filePathCallback != null) {
+                    filePathCallback.onReceiveValue(null);
+                  }
+                  filePathCallback = callback;
+
+                  Intent chooserIntent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                  chooserIntent.addCategory(Intent.CATEGORY_OPENABLE);
+                  chooserIntent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                  chooserIntent.setType("audio/*");
+
+                  try {
+                    fileChooserLauncher.launch(chooserIntent);
+                  } catch (Exception e) {
+                    filePathCallback = null;
+                    return false;
+                  }
+                  return true;
+                }
+              });
+
               webView.loadUrl(TARGET_URL);
             }
 
